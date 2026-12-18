@@ -33,6 +33,7 @@ use super::views::{
     #[doc(hidden)] pub clip: Option<Retained<NSView>>,
     hit_enabled: Rc<Cell<bool>>,
     mask: Rc<RefCell<ClipMask>>,
+    passes_scroll: Rc<Cell<bool>>,
     before: Option<Retained<NSView>>,
     container: Option<Retained<NSView>>,
     after: Option<Retained<NSView>>,
@@ -44,32 +45,35 @@ impl Backend {
         let inbox = Rc::new(RefCell::new(None));
         let hit_enabled = Rc::new(Cell::new(true));
         let mask = Rc::new(RefCell::new(ClipMask::default()));
-        let empty = |inbox, hit_enabled, mask| Self {
+        let passes_scroll = Rc::new(Cell::new(false));
+        let empty = |inbox, hit_enabled, mask, passes_scroll| Self {
             alive: Cell::new(false),
             clip: None,
             hit_enabled,
             mask,
+            passes_scroll,
             before: None,
             container: None,
             after: None,
             inbox,
         };
         if !NSThread::is_main_thread() {
-            return empty(inbox, hit_enabled, mask);
+            return empty(inbox, hit_enabled, mask, passes_scroll);
         }
         let zero = cg_rect([0.0; 4]);
         let Some(container) = alloc_container(zero) else {
-            return empty(inbox, hit_enabled, mask);
+            return empty(inbox, hit_enabled, mask, passes_scroll);
         };
         let Some(clip) = alloc_clip(
             ClipIvars {
                 hit_enabled: Rc::clone(&hit_enabled),
                 container: ObjcWeak::from_retained(&container),
                 mask: Rc::clone(&mask),
+                passes_scroll: Rc::clone(&passes_scroll),
             },
             zero,
         ) else {
-            return empty(inbox, hit_enabled, mask);
+            return empty(inbox, hit_enabled, mask, passes_scroll);
         };
         let Some(before) = alloc_tab_stop(
             TabStopIvars {
@@ -80,7 +84,7 @@ impl Backend {
             },
             zero,
         ) else {
-            return empty(inbox, hit_enabled, mask);
+            return empty(inbox, hit_enabled, mask, passes_scroll);
         };
         let Some(after) = alloc_tab_stop(
             TabStopIvars {
@@ -91,7 +95,7 @@ impl Backend {
             },
             zero,
         ) else {
-            return empty(inbox, hit_enabled, mask);
+            return empty(inbox, hit_enabled, mask, passes_scroll);
         };
         clip.set_wants_layer(true);
         clip.set_hidden(true);
@@ -115,11 +119,18 @@ impl Backend {
             clip: Some(clip),
             hit_enabled,
             mask,
+            passes_scroll,
             before: Some(before),
             container: Some(container),
             after: Some(after),
             inbox,
         }
+    }
+
+    /// Sends the scrolls that land on the slot to Rune rather than the hosted view, or back to it
+    /// ([`NativeView::set_passes_scroll`](crate::native_view::NativeView::set_passes_scroll)).
+    #[doc(hidden)] pub fn set_passes_scroll(&self, passes: bool) {
+        self.passes_scroll.set(passes);
     }
 
     #[doc(hidden)] pub fn set_inbox(&self, inbox: Weak<FocusInbox>) {

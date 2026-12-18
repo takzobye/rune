@@ -34,6 +34,10 @@
 //!   `HRGN` via `SetWindowRgn` on Windows). A host inside an [`El::inert`](crate::El::inert)
 //!   subtree without a modal stays visible with hit-testing disabled (`inert: true`) and is
 //!   skipped in Tab order.
+//! - **Scrolling:** A hosted view takes the wheel and trackpad scrolls that land on it. A view
+//!   that does not scroll on its own (a web view sized to its content inside a Rune scroll)
+//!   hands them to Rune with [`NativeView::set_passes_scroll`], so the scroll around it moves
+//!   while clicks, hovers and gestures still reach the view (macOS).
 //! - **Linux lazy backing and limits:** On Linux, [`NativeView::new`] starts unbacked
 //!   (`is_backed() == false`, `in_window() == false`) until attached to a live X11 or Wayland
 //!   window, and implements both [`HasWindowHandle`] and [`HasDisplayHandle`]. X11 (behind the
@@ -56,6 +60,7 @@
 #[doc(hidden)] pub mod cutout;
 #[doc(hidden)] pub mod draw;
 #[doc(hidden)] pub mod focus;
+mod scroll;
 #[cfg(all(feature = "desktop-shell", target_os = "ios"))]
 #[doc(hidden)] pub mod ios;
 #[cfg(all(feature = "desktop-shell", any(test, feature = "test-hooks", all(unix, not(target_os = "macos"), not(target_os = "ios"), not(target_os = "android")))))]
@@ -139,6 +144,8 @@ pub use rune_el::runtime_pods::native_view::{NativeViewId, NativeViewPlacement};
     #[doc(hidden)] pub backend: Backend,
     #[doc(hidden)] pub inbox: RefCell<Option<Weak<FocusInbox>>>,
     #[doc(hidden)] pub occupied: Cell<bool>,
+    /// See [`NativeView::set_passes_scroll`].
+    #[doc(hidden)] pub passes_scroll: Cell<bool>,
 }
 
 impl crate::el::HostedNativeViewSlot for NativeViewInner {
@@ -214,6 +221,7 @@ impl NativeView {
                 backend: Backend::new(id),
                 inbox: RefCell::new(None),
                 occupied: Cell::new(false),
+                passes_scroll: Cell::new(false),
             }),
             placement: NativeViewPlacement::Above,
         }

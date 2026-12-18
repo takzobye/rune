@@ -1,0 +1,1 @@
+- Add `NativeView::set_passes_scroll` so wheel and trackpad scrolls over a hosted view (a `WKWebView` sized to its content, say) scroll the Rune `scroll` around it instead of the view itself, while clicks, hovers and gestures still reach the view; macOS only for now.

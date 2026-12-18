@@ -10,7 +10,7 @@ use std::ptr;
 use std::rc::{Rc, Weak};
 use std::sync::OnceLock;
 
-use rune_objc::app_kit::{NSAutoresizingMaskOptions, NSView};
+use rune_objc::app_kit::{NSApplication, NSAutoresizingMaskOptions, NSEventType, NSView};
 use rune_objc::foundation::{NSArray, NSThread};
 use rune_objc::{
     AnyObject, BOOL, CGPoint, CGRect, CGSize, Class, Imp, NO, Retained, Sel, Weak as ObjcWeak, YES,
@@ -96,6 +96,8 @@ fn empty_ns_array() -> *mut AnyObject {
     #[doc(hidden)] pub hit_enabled: Rc<Cell<bool>>,
     #[doc(hidden)] pub container: ObjcWeak<NSView>,
     #[doc(hidden)] pub mask: Rc<RefCell<ClipMask>>,
+    /// [`NativeView::set_passes_scroll`](crate::native_view::NativeView::set_passes_scroll).
+    #[doc(hidden)] pub passes_scroll: Rc<Cell<bool>>,
 }
 
 fn host_view_will_move_to_window(view: &NSView, ivars: &HostIvars, new_window: *mut AnyObject) {
@@ -126,7 +128,15 @@ fn host_hit_test(view: &NSView, point: CGPoint) -> *mut AnyObject {
     .unwrap_or(ptr::null_mut())
 }
 
-fn clip_hit_test(view: &NSView, ivars: &ClipIvars, point: CGPoint) -> *mut AnyObject {
+/// `hitTest:` for the event AppKit is routing (`routing`, read only while the slot passes
+/// scrolls): a scroll then falls through to Rune's view beneath, while clicks, hovers and
+/// gestures still reach the hosted view.
+#[doc(hidden)] pub fn clip_hit_test(
+    view: &NSView,
+    ivars: &ClipIvars,
+    point: CGPoint,
+    routing: impl FnOnce() -> Option<NSEventType>,
+) -> *mut AnyObject {
     catch_unwind(AssertUnwindSafe(|| {
         if !ivars.hit_enabled.get() || view.is_hidden() {
             return ptr::null_mut();
@@ -135,6 +145,9 @@ fn clip_hit_test(view: &NSView, ivars: &ClipIvars, point: CGPoint) -> *mut AnyOb
         let lx = point.x - frame.origin.x;
         let ly = point.y - frame.origin.y;
         if ivars.mask.borrow().occludes_point(lx, ly) {
+            return ptr::null_mut();
+        }
+        if ivars.passes_scroll.get() && routing() == Some(NSEventType::ScrollWheel) {
             return ptr::null_mut();
         }
         // SAFETY: `ClipView` inherits `NSView::hitTest:` on the main thread.
@@ -302,7 +315,10 @@ unsafe extern "C-unwind" fn clip_hit_test_imp(
     let Some(ivars) = ivars else {
         return ptr::null_mut();
     };
-    clip_hit_test(view, ivars, point)
+    clip_hit_test(view, ivars, point, || {
+        // SAFETY: AppKit calls `hitTest:` on the main thread.
+        unsafe { NSApplication::shared_application() }.current_event().map(|event| event.event_type())
+    })
 }
 
 unsafe extern "C-unwind" fn clip_perform_key_equivalent_imp(
@@ -419,9 +435,9 @@ fn host_class() -> Option<&'static Class> {
 
 /// Per-slot outer clipping wrapper. Clips the inner container to the visible intersection of
 /// ancestor clips and window bounds, punches non-modal overlay cutouts out of both its layer
-/// mask and `hitTest:`, disables hit testing & VoiceOver while `El::inert`, and gates
-/// `performKeyEquivalent:` so unfocused, hidden, or inert native views never hijack `Cmd+*`
-/// shortcuts.
+/// mask and `hitTest:`, disables hit testing & VoiceOver while `El::inert`, lets scrolls fall
+/// through to Rune while the slot passes them, and gates `performKeyEquivalent:` so unfocused,
+/// hidden, or inert native views never hijack `Cmd+*` shortcuts.
 fn clip_class() -> Option<&'static Class> {
     static CLASS: OnceLock<&'static Class> = OnceLock::new();
     let ns_view = lookup_class(c"NSView")?;

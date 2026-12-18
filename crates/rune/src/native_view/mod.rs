@@ -57,6 +57,10 @@ mod macos_occlusion_tests;
 #[path = "macos_tests.rs"]
 mod macos_tests;
 #[cfg(test)]
+#[cfg(all(feature = "desktop-shell", test, target_os = "macos"))]
+#[path = "macos_scroll_tests.rs"]
+mod macos_scroll_tests;
+#[cfg(test)]
 #[cfg(all(feature = "desktop-shell", test))]
 #[path = "occlusion_tests.rs"]
 mod occlusion_tests;
