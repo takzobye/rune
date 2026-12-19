@@ -750,7 +750,7 @@ fn make_menu_item(
     item
 }
 
-unsafe extern "C-unwind" fn send_event(app_ptr: *mut NSApplication, sel: Sel, ev_ptr: *mut NSEvent) {
+pub(super) unsafe extern "C-unwind" fn send_event(app_ptr: *mut NSApplication, sel: Sel, ev_ptr: *mut NSEvent) {
     if !app_ptr.is_null()
         && !ev_ptr.is_null()
         && let Some(mtm) = MainThreadMarker::new()
@@ -830,7 +830,7 @@ pub(crate) fn override_send_event(global_app: &NSApplication) {
         return;
     }
     // SAFETY: `send_event` matches `-[NSApplication sendEvent:]` ABI (`void (*)(id, SEL, id)`).
-    let overridden = unsafe { mem::transmute::<SendEventFn, Imp>(send_event) };
+    let overridden = unsafe { mem::transmute::<SendEventFn, Imp>(super::dispatch::send_event) };
     // SAFETY: Swapping `sendEvent:` on the main thread and recording the previous IMP atomically.
     let original = unsafe { ffi::method_setImplementation(method, overridden) };
     ORIG_SEND_EVENT.store(original as usize, Ordering::Release);

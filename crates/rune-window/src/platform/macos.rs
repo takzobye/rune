@@ -475,6 +475,24 @@ pub fn current_event_is_first_mouse() -> bool {
     }
 }
 
+/// The kind of event `-[NSApplication sendEvent:]` is dispatching right now, or `None` between
+/// events.
+///
+/// For code AppKit calls back while it routes an event, such as a view's `hitTest:`. Unlike
+/// `NSApp.currentEvent`, which keeps the last event until the next one arrives, this is `None`
+/// once that event's dispatch has returned.
+#[cfg(target_os = "macos")]
+pub fn dispatching_event_type() -> Option<rune_objc::app_kit::NSEventType> {
+    #[cfg(feature = "macos")]
+    {
+        crate::macos::dispatch::dispatching()
+    }
+    #[cfg(not(feature = "macos"))]
+    {
+        None
+    }
+}
+
 /// Consumes non-`noop:` `doCommandBySelector:` selector names recorded for `window_id`, once.
 pub fn take_key_commands(window_id: WindowId) -> Vec<String> {
     #[cfg(all(target_os = "macos", feature = "macos"))]

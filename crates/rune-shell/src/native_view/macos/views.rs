@@ -10,7 +10,7 @@ use std::ptr;
 use std::rc::{Rc, Weak};
 use std::sync::OnceLock;
 
-use rune_objc::app_kit::{NSApplication, NSAutoresizingMaskOptions, NSEventType, NSView};
+use rune_objc::app_kit::{NSAutoresizingMaskOptions, NSEventType, NSView};
 use rune_objc::foundation::{NSArray, NSThread};
 use rune_objc::{
     AnyObject, BOOL, CGPoint, CGRect, CGSize, Class, Imp, NO, Retained, Sel, Weak as ObjcWeak, YES,
@@ -128,14 +128,14 @@ fn host_hit_test(view: &NSView, point: CGPoint) -> *mut AnyObject {
     .unwrap_or(ptr::null_mut())
 }
 
-/// `hitTest:` for the event AppKit is routing (`routing`, read only while the slot passes
-/// scrolls): a scroll then falls through to Rune's view beneath, while clicks, hovers and
-/// gestures still reach the hosted view.
+/// `hitTest:` while AppKit dispatches an event of kind `dispatching` (`None` between events):
+/// while the slot passes scrolls, a scroll falls through to Rune's view beneath, and clicks,
+/// hovers, gestures and hit tests between events still reach the hosted view.
 #[doc(hidden)] pub fn clip_hit_test(
     view: &NSView,
     ivars: &ClipIvars,
     point: CGPoint,
-    routing: impl FnOnce() -> Option<NSEventType>,
+    dispatching: Option<NSEventType>,
 ) -> *mut AnyObject {
     catch_unwind(AssertUnwindSafe(|| {
         if !ivars.hit_enabled.get() || view.is_hidden() {
@@ -147,7 +147,7 @@ fn host_hit_test(view: &NSView, point: CGPoint) -> *mut AnyObject {
         if ivars.mask.borrow().occludes_point(lx, ly) {
             return ptr::null_mut();
         }
-        if ivars.passes_scroll.get() && routing() == Some(NSEventType::ScrollWheel) {
+        if ivars.passes_scroll.get() && dispatching == Some(NSEventType::ScrollWheel) {
             return ptr::null_mut();
         }
         // SAFETY: `ClipView` inherits `NSView::hitTest:` on the main thread.
@@ -315,10 +315,7 @@ unsafe extern "C-unwind" fn clip_hit_test_imp(
     let Some(ivars) = ivars else {
         return ptr::null_mut();
     };
-    clip_hit_test(view, ivars, point, || {
-        // SAFETY: AppKit calls `hitTest:` on the main thread.
-        unsafe { NSApplication::shared_application() }.current_event().map(|event| event.event_type())
-    })
+    clip_hit_test(view, ivars, point, winit::platform::macos::dispatching_event_type())
 }
 
 unsafe extern "C-unwind" fn clip_perform_key_equivalent_imp(

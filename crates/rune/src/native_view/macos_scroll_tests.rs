@@ -64,33 +64,26 @@ fn passing_scroll_yields_scrolls_and_keeps_clicks_on_main(_mtm: crate::testing::
     };
     let centre = CGPoint { x: 80.0, y: 70.0 };
     let child_ptr = child.as_objc_ptr();
-    let reads = Cell::new(0);
-    let hit = |routing: Option<NSEventType>| {
-        clip_hit_test(&clip, &ivars, centre, || {
-            reads.set(reads.get() + 1);
-            routing
-        })
-    };
+    let hit = |dispatching: Option<NSEventType>| clip_hit_test(&clip, &ivars, centre, dispatching);
 
-    // By default the hosted view takes everything that lands on it, without asking AppKit
-    // which event is being routed.
+    // By default the hosted view takes everything that lands on it.
     assert_eq!(hit(Some(NSEventType::ScrollWheel)), child_ptr);
     assert_eq!(hit(Some(NSEventType::LeftMouseDown)), child_ptr);
-    assert_eq!(reads.get(), 0, "a slot that keeps its scrolls never reads the current event");
 
     // Passing scrolls: a scroll falls through to whatever lies beneath the slot.
     passes_scroll.set(true);
     assert!(hit(Some(NSEventType::ScrollWheel)).is_null());
 
-    // Clicks, hovers and gestures, and hit tests outside any event, still reach the hosted view.
-    for routing in [
+    // Clicks, hovers and gestures still reach the hosted view, and so do the hit tests AppKit
+    // runs between events (cursor and tracking-area updates after a scroll).
+    for dispatching in [
         Some(NSEventType::LeftMouseDown),
         Some(NSEventType::RightMouseDown),
         Some(NSEventType::MouseMoved),
         Some(NSEventType::Magnify),
         None,
     ] {
-        assert_eq!(hit(routing), child_ptr, "{routing:?}");
+        assert_eq!(hit(dispatching), child_ptr, "{dispatching:?}");
     }
 
     // Handing scrolls back restores the hosted view's own scrolling.
@@ -123,7 +116,7 @@ fn a_slot_passing_scroll_still_takes_clicks_on_main(_mtm: crate::testing::MainTh
     let mut host = NativeViews::new(Rc::new(Cell::new(PresentFlag::default())));
     host.sync_into_view(&root, rt.native_views(), 1.0);
 
-    // Outside any scroll, AppKit's own `hitTest:` still finds the hosted view.
+    // Between events, AppKit's own `hitTest:` still finds the hosted view.
     let clip = slot.inner.backend.clip_view().unwrap_or_else(|| panic!("missing clip view"));
     let frame = clip.frame();
     let centre =

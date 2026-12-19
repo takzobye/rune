@@ -5,6 +5,7 @@
 pub(crate) mod a11y;
 pub(crate) mod app;
 pub(crate) mod cursor;
+pub(crate) mod dispatch;
 pub(crate) mod event_loop;
 pub(crate) mod fullscreen;
 pub(crate) mod gestures;
@@ -19,6 +20,8 @@ pub(crate) mod view_ime;
 pub(crate) mod window;
 pub(crate) mod window_delegate;
 
+#[cfg(test)]
+mod dispatch_tests;
 #[cfg(test)]
 mod fullscreen_tests;
 #[cfg(test)]
